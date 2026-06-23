@@ -1,0 +1,9 @@
+node_modules/
+server/node_modules/
+client/node_modules/
+server/nino.db
+server/nino.db-shm
+server/nino.db-wal
+client/dist/
+.env
+*.log

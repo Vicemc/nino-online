@@ -1,0 +1,17 @@
+{
+  "name": "nino-client",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "@supabase/supabase-js": "^2",
+    "vite": "latest",
+    "react": "latest",
+    "react-dom": "latest"
+  }
+}

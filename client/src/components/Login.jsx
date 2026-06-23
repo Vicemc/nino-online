@@ -30,9 +30,6 @@ export function Login() {
           <button className="button login-btn" onClick={() => handle('google')} disabled={!!busy}>
             {busy === 'google' ? 'Redirecting…' : 'Continue with Google'}
           </button>
-          <button className="button secondary login-btn" onClick={() => handle('twitter')} disabled={!!busy}>
-            {busy === 'twitter' ? 'Redirecting…' : 'Continue with X / Twitter'}
-          </button>
         </div>
 
         <p className="login-fineprint">

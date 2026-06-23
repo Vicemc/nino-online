@@ -2,7 +2,7 @@
 
 A personal anime tracker: search AniList, organize anime into queues, mark
 episodes watched, build tier lists, and see your stats. Every user signs in with
-Google or X/Twitter and has their own private data.
+Google and has their own private data.
 
 ## Architecture (v3 — online)
 
@@ -24,7 +24,7 @@ SQLite) is kept only for reference and is no longer used.
    [`supabase/schema.sql`](supabase/schema.sql), and run it. This creates all
    tables and the Row Level Security policies that keep each user's data private.
 
-### 2. Enable Google and Twitter sign-in
+### 2. Enable Google sign-in
 
 In the Supabase dashboard: **Authentication → Providers**.
 
@@ -32,8 +32,6 @@ In the Supabase dashboard: **Authentication → Providers**.
   <https://console.cloud.google.com> (APIs & Services → Credentials → OAuth
   client ID, type *Web application*). Add the redirect URL that Supabase shows
   you on the provider page. Paste the client ID/secret back into Supabase.
-- **Twitter (X)**: enable it, create an app at
-  <https://developer.twitter.com>, and paste the API key/secret into Supabase.
 
 In **Authentication → URL Configuration**, set the **Site URL** to your
 deployed site URL (and add `http://localhost:5173` to *Redirect URLs* for local
@@ -115,7 +113,7 @@ nino/
       anilist.js     # AniList GraphQL, called from the browser
       App.jsx        # Main app + auth gate
       components/
-        Login.jsx              # Google / Twitter sign-in screen
+        Login.jsx              # Google sign-in screen
         AnimeCard.jsx
         AnimeFormModal.jsx
         AnilistSearchModal.jsx

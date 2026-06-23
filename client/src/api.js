@@ -91,6 +91,12 @@ export const api = {
 
   createAnime: async d => {
     const user_id = await uid()
+    // AniList reports an airing status (FINISHED, RELEASING, NOT_YET_RELEASED…)
+    // that has nothing to do with our user-facing tabs (WATCHING/PAUSED/…).
+    // Only accept a status that the UI actually shows; otherwise default to
+    // WATCHING so a freshly added anime never lands in an invisible bucket.
+    const UI_STATUSES = ['WATCHING', 'PAUSED', 'COMPLETED', 'DROPPED']
+    const status = UI_STATUSES.includes(d.status) ? d.status : 'WATCHING'
     const row = {
       user_id,
       anilist_id: d.anilist_id ? Number(d.anilist_id) : null,
@@ -98,7 +104,7 @@ export const api = {
       title_english: d.title_english || null,
       cover_image: d.cover_image || null,
       banner_image: d.banner_image || null,
-      status: d.status || 'WATCHING',
+      status,
       queue: d.queue || 'Other',
       progress: Number(d.progress ?? 0) || 0,
       order_index: Number(d.order_index ?? 0) || 0,
@@ -114,7 +120,17 @@ export const api = {
       season_year: d.season_year ? Number(d.season_year) : null,
       format: d.format || null,
     }
-    return mapAnime(unwrap(await supabase.from('anime').insert(row).select().single()))
+    const { data, error } = await supabase.from('anime').insert(row).select().single()
+    if (error) {
+      // Postgres unique_violation on (user_id, anilist_id): the user already
+      // has this AniList entry. Show a friendly message instead of the raw
+      // "duplicate key value violates unique constraint…" error.
+      if (error.code === '23505' || /duplicate key|unique constraint/i.test(error.message || '')) {
+        throw new Error('Esse anime já está na sua lista.')
+      }
+      throw new Error(error.message || String(error))
+    }
+    return mapAnime(data)
   },
 
   updateAnime: async (id, d) => {

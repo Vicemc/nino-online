@@ -24,6 +24,10 @@ SQLite) is kept only for reference and is no longer used.
    [`supabase/schema.sql`](supabase/schema.sql), and run it. This creates all
    tables and the Row Level Security policies that keep each user's data private.
 
+   **Already have a project?** Run only the new files in
+   [`supabase/migrations`](supabase/migrations), in order, before deploying the
+   frontend that uses them.
+
 ### 2. Enable Google sign-in
 
 In the Supabase dashboard: **Authentication → Providers**.
@@ -54,6 +58,21 @@ VITE_SUPABASE_ANON_KEY=your-anon-public-key
 The anon key is safe to ship in the browser — Row Level Security is what
 protects the data.
 
+### 4. AniList sync (optional)
+
+1. Open <https://anilist.co/settings/developer> and click **Create New Client**.
+2. **Redirect URL**: your site address, e.g. `https://your-site.vercel.app/`.
+   A client has a single redirect URL, so local dev needs its own client with
+   `http://localhost:5173/`.
+3. Copy the **Client ID** (the number) into `VITE_ANILIST_CLIENT_ID`. The client
+   secret is not used: never put it in the frontend.
+4. Redeploy, then connect in **Ajustes → AniList**.
+
+Changes to status, episode and score are sent as you make them. Changes made on
+AniList come in through **Comparar com o AniList**, where you pick which side to
+keep. Deleting in Nino does not delete on AniList. "Vi por cima" stays only in
+Nino, since AniList has no such status.
+
 ---
 
 ## Run locally
@@ -73,7 +92,8 @@ Open **http://localhost:5173**
 2. On <https://vercel.com>, import the repo.
 3. Set **Root Directory** to `client`.
 4. Build command `npm run build`, output directory `dist`.
-5. Add the two env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) in the
+5. Add the env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and, for
+   AniList sync, `VITE_ANILIST_CLIENT_ID`) in the
    Vercel project settings.
 6. Deploy. Then put the resulting URL into Supabase **Authentication → URL
    Configuration → Site URL**.
@@ -97,7 +117,14 @@ or a small community. You pay nothing as long as you stay within those limits.
 - **Episode grid** — click each dot to mark an episode watched
 - **Multiple tier lists** — named, with drag & drop
 - **Statistics** — hours, genres, per queue
-- **JSON backup** — export and import everything
+- **Dated episode log**, filled in by a database trigger
+- **Dashboard** with streak, yearly goal and shelves you can arrange
+- **Smart queues** built from rules
+- **Franchises** with missing seasons
+- **Diary** with notes per episode and hidden spoilers
+- **Detailed score** in seven criteria
+- **AniList sync**, both ways
+- **JSON backup** — export and import everything, all or nothing
 
 ## Project structure
 
@@ -111,16 +138,23 @@ nino/
       supabase.js    # Supabase client
       api.js         # All data access (queues, anime, tierlists, stats, backup)
       anilist.js     # AniList GraphQL, called from the browser
+      anilistAuth.js # AniList login
+      sync.js        # Two-way AniList sync
+      lib.js         # Rules with no network: progress, smart queues, franchises
+      store.jsx      # Shared state and actions
       App.jsx        # Main app + auth gate
       components/
         Login.jsx              # Google sign-in screen
         AnimeCard.jsx
+        ItemModal.jsx          # Progress, score, diary and franchise of a title
+        SmartQueueModal.jsx
+        ui.jsx, Icon.jsx       # Shared pieces
         AnimeFormModal.jsx
         AnilistSearchModal.jsx
         AnilistInfoModal.jsx
         QueueManagerModal.jsx
       pages/
-        TierlistPage.jsx
-        StatsPage.jsx
+        DashboardPage.jsx, LibraryPage.jsx, FranchisesPage.jsx, DiaryPage.jsx
+        TierlistPage.jsx, StatsPage.jsx, SettingsPage.jsx
   server/            # DEPRECATED — old Express + SQLite, no longer used
 ```

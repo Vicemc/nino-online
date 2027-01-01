@@ -5,6 +5,7 @@
 
 import { supabase } from './supabase.js'
 import { searchAnime, getAnimeById } from './anilist.js'
+import { STATUS } from './lib.js'
 
 async function uid() {
   const { data } = await supabase.auth.getUser()
@@ -18,6 +19,18 @@ function unwrap({ data, error }) {
   return data
 }
 
+// Supabase returns at most 1000 rows per request, so page through the table.
+// Otherwise a long progress_log would be cut short in the backup without warning.
+async function fetchAll(table, orderBy = 'id') {
+  const PAGE = 1000
+  const rows = []
+  for (;;) {
+    const page = unwrap(await supabase.from(table).select('*').order(orderBy).range(rows.length, rows.length + PAGE - 1))
+    rows.push(...page)
+    if (page.length < PAGE) return rows
+  }
+}
+
 // AniList sometimes hands genres back as an array; the DB stores jsonb.
 // Normalize so the rest of the app always sees a real array.
 function normGenres(g) {
@@ -28,7 +41,7 @@ function normGenres(g) {
 
 function mapAnime(row) {
   if (!row) return row
-  return { ...row, genres: normGenres(row.genres) }
+  return { ...row, genres: normGenres(row.genres), my_score: row.my_score == null ? null : Number(row.my_score) }
 }
 
 export const api = {
@@ -82,12 +95,7 @@ export const api = {
   },
 
   // ── Anime ─────────────────────────────────────────────────────────────────
-  getAnime: async () => {
-    const rows = unwrap(
-      await supabase.from('anime').select('*').order('status').order('queue').order('order_index').order('title')
-    )
-    return rows.map(mapAnime)
-  },
+  getAnime: async () => (await fetchAll('anime')).map(mapAnime),
 
   createAnime: async d => {
     const user_id = await uid()
@@ -95,8 +103,7 @@ export const api = {
     // that has nothing to do with our user-facing tabs (WATCHING/PAUSED/…).
     // Only accept a status that the UI actually shows; otherwise default to
     // WATCHING so a freshly added anime never lands in an invisible bucket.
-    const UI_STATUSES = ['WATCHING', 'PAUSED', 'COMPLETED', 'DROPPED']
-    const status = UI_STATUSES.includes(d.status) ? d.status : 'WATCHING'
+    const status = STATUS[d.status] ? d.status : 'WATCHING'
     const row = {
       user_id,
       anilist_id: d.anilist_id ? Number(d.anilist_id) : null,
@@ -119,6 +126,11 @@ export const api = {
       season: d.season || null,
       season_year: d.season_year ? Number(d.season_year) : null,
       format: d.format || null,
+      studio: d.studio || null,
+      relations: d.relations || null,
+      my_score: d.my_score || null,
+      started_on: d.started_on || null,
+      finished_on: d.finished_on || null,
     }
     const { data, error } = await supabase.from('anime').insert(row).select().single()
     if (error) {
@@ -134,7 +146,10 @@ export const api = {
   },
 
   updateAnime: async (id, d) => {
-    const patch = { ...d, updated_at: new Date().toISOString() }
+    const patch = { ...d }
+    // updated_at means "last activity" (it drives "parado há X dias"), so edits
+    // that are not about watching must not touch it.
+    if ('progress' in d || 'status' in d) patch.updated_at = new Date().toISOString()
     delete patch.id
     delete patch.user_id
     if ('genres' in patch) patch.genres = normGenres(patch.genres)
@@ -146,19 +161,46 @@ export const api = {
     return { ok: true }
   },
 
-  // Increment episode (or set to a specific number) + auto-complete.
-  watchAnime: async (id, progress) => {
-    const current = mapAnime(unwrap(await supabase.from('anime').select('*').eq('id', id).single()))
-    const next = progress == null ? Number(current.progress || 0) + 1 : Number(progress)
-    const max = current.total_episodes ? Number(current.total_episodes) : next
-    const clamped = Math.max(Number(current.progress || 0), Math.min(next, max))
-    const status = current.total_episodes && clamped >= Number(current.total_episodes)
-      ? 'COMPLETED'
-      : current.status
-    return api.updateAnime(id, { progress: clamped, status })
+  // ── Progress log (written by a database trigger, see supabase/schema.sql) ───
+  getProgressLog: () => fetchAll('progress_log'),
+
+  getProgressLogOf: async animeId =>
+    unwrap(await supabase.from('progress_log').select('*').eq('anime_id', animeId)),
+
+  // ── Diary ───────────────────────────────────────────────────────────────────
+  getNotes: () => fetchAll('notes'),
+
+  createNote: async d => {
+    const user_id = await uid()
+    return unwrap(await supabase.from('notes').insert({ ...d, user_id }).select().single())
   },
 
-  setStatus: async (id, status) => api.updateAnime(id, { status }),
+  updateNote: async (id, patch) =>
+    unwrap(await supabase.from('notes').update(patch).eq('id', id).select().single()),
+
+  deleteNote: async id => unwrap(await supabase.from('notes').delete().eq('id', id)),
+
+  // ── Smart queues ────────────────────────────────────────────────────────────
+  getSmartQueues: async () =>
+    unwrap(await supabase.from('smart_queues').select('*').order('order_index').order('name')),
+
+  saveSmartQueue: async ({ id, name, match_all, rules, sort, order_index = 0 }) => {
+    const row = { name: name.trim(), match_all, rules, sort, order_index }
+    if (id) return unwrap(await supabase.from('smart_queues').update(row).eq('id', id).select().single())
+    const user_id = await uid()
+    return unwrap(await supabase.from('smart_queues').insert({ ...row, user_id }).select().single())
+  },
+
+  deleteSmartQueue: async id => unwrap(await supabase.from('smart_queues').delete().eq('id', id)),
+
+  // ── Settings ────────────────────────────────────────────────────────────────
+  getSettings: async () =>
+    unwrap(await supabase.from('user_settings').select('*').limit(1))[0]?.data || {},
+
+  saveSettings: async data => {
+    const user_id = await uid()
+    unwrap(await supabase.from('user_settings').upsert({ user_id, data }))
+  },
 
   // ── AniList (direct from the browser) ───────────────────────────────────────
   searchAnilist: q => searchAnime(q),
@@ -220,61 +262,22 @@ export const api = {
 
   // ── Backup ───────────────────────────────────────────────────────────────────
   exportBackup: async () => {
-    const [anime, queues, tierlists, tierlist_entries] = await Promise.all([
-      api.getAnime(), api.getQueues(), api.getTierlists(),
-      unwrap(await supabase.from('tierlist_entries').select('*')),
-    ])
-    const blob = new Blob(
-      [JSON.stringify({ version: 4, exportedAt: new Date().toISOString(), anime, queues, tierlists, tierlist_entries }, null, 2)],
+    const tables = ['anime', 'queues', 'tierlists', 'tierlist_entries', 'progress_log', 'notes', 'smart_queues']
+    const rows = await Promise.all([...tables.map(t => fetchAll(t)), fetchAll('user_settings', 'user_id')])
+    const data = Object.fromEntries([...tables, 'user_settings'].map((t, i) => [t, rows[i]]))
+    return new Blob(
+      [JSON.stringify({ version: 6, exportedAt: new Date().toISOString(), ...data, anime: data.anime.map(mapAnime) }, null, 2)],
       { type: 'application/json' }
     )
-    return blob
   },
 
+  // Replaces everything in one database transaction (see import_backup in
+  // supabase/schema.sql): if anything fails, the current data stays untouched.
   importBackup: async data => {
-    const user_id = await uid()
-    // Wipe this user's data, then re-insert from the backup, remapping ids.
-    await supabase.from('tierlist_entries').delete().eq('user_id', user_id)
-    await supabase.from('tierlists').delete().eq('user_id', user_id)
-    await supabase.from('anime').delete().eq('user_id', user_id)
-    await supabase.from('queues').delete().eq('user_id', user_id)
-
-    for (const q of (data.queues || [])) {
-      await supabase.from('queues').insert({
-        user_id, name: q.name, season: q.season, year: q.year, order_index: q.order_index ?? 0,
-      })
-    }
-
-    // Remap old anime ids -> new ids so tierlist entries still line up.
-    const idMap = {}
-    for (const a of (data.anime || [])) {
-      const created = unwrap(await supabase.from('anime').insert({
-        user_id, anilist_id: a.anilist_id ?? null, title: a.title, title_english: a.title_english,
-        cover_image: a.cover_image, banner_image: a.banner_image, status: a.status || 'WATCHING',
-        queue: a.queue || 'Other', progress: a.progress || 0, order_index: a.order_index || 0,
-        total_episodes: a.total_episodes, airing_day: a.airing_day, info_url: a.info_url,
-        watch_url: a.watch_url, note: a.note, anilist_score: a.anilist_score,
-        genres: normGenres(a.genres), description: a.description, season: a.season,
-        season_year: a.season_year, format: a.format,
-      }).select('id').single())
-      if (a.id != null) idMap[a.id] = created.id
-    }
-
-    const tlMap = {}
-    for (const t of (data.tierlists || [])) {
-      const created = unwrap(await supabase.from('tierlists').insert({ user_id, name: t.name }).select('id').single())
-      if (t.id != null) tlMap[t.id] = created.id
-    }
-    for (const e of (data.tierlist_entries || [])) {
-      const tlId = tlMap[e.tierlist_id]
-      const anId = idMap[e.anime_id]
-      if (tlId && anId) {
-        await supabase.from('tierlist_entries').insert({
-          user_id, tierlist_id: tlId, anime_id: anId, tier: e.tier, position: e.position || 0,
-        })
-      }
-    }
-    return { ok: true, count: (data.anime || []).length }
+    const count = unwrap(await supabase.rpc('import_backup', {
+      data: { ...data, anime: data.anime.map(mapAnime) },
+    }))
+    return { ok: true, count }
   },
 
   // ── Sign out (used by the sidebar) ──────────────────────────────────────────

@@ -1,272 +1,130 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { supabase } from './supabase.js'
+import { NinoProvider, useNino } from './store.jsx'
+import { isActive, smartItems } from './lib.js'
 import { Login } from './components/Login.jsx'
-import { AnimeCard } from './components/AnimeCard.jsx'
+import { Icon } from './components/Icon.jsx'
+import { ItemModal } from './components/ItemModal.jsx'
+import { Toast } from './components/ui.jsx'
 import { AnimeFormModal } from './components/AnimeFormModal.jsx'
 import { AnilistSearchModal } from './components/AnilistSearchModal.jsx'
 import { QueueManagerModal } from './components/QueueManagerModal.jsx'
+import { SmartQueueModal } from './components/SmartQueueModal.jsx'
+import { DashboardPage } from './pages/DashboardPage.jsx'
+import { LibraryPage } from './pages/LibraryPage.jsx'
+import { FranchisesPage } from './pages/FranchisesPage.jsx'
+import { DiaryPage } from './pages/DiaryPage.jsx'
 import { TierlistPage } from './pages/TierlistPage.jsx'
 import { StatsPage } from './pages/StatsPage.jsx'
-
-const STATUS_TABS = [
-  { value: 'WATCHING', label: 'Watching'  },
-  { value: 'PAUSED',   label: 'Paused'    },
-  { value: 'COMPLETED',label: 'Completed' },
-  { value: 'DROPPED',  label: 'Dropped'   },
-]
-const STATUS_LABELS = Object.fromEntries(STATUS_TABS.map(t => [t.value, t.label]))
+import { SettingsPage } from './pages/SettingsPage.jsx'
 
 const NAV = [
-  { id: 'watch', label: 'Anime',      icon: '※' },
-  { id: 'tier',  label: 'Tier List',  icon: '★'  },
-  { id: 'stats', label: 'Statistics', icon: '◈'  },
+  { id: 'home',       label: 'Painel',       icon: 'layout-dashboard', Page: DashboardPage },
+  { id: 'library',    label: 'Biblioteca',   icon: 'library',          Page: LibraryPage },
+  { id: 'franchises', label: 'Franquias',    icon: 'git-branch',       Page: FranchisesPage },
+  { id: 'diary',      label: 'Diário',       icon: 'notebook-pen',     Page: DiaryPage },
+  { id: 'tier',       label: 'Tier list',    icon: 'star',             Page: TierlistPage },
+  { id: 'stats',      label: 'Estatísticas', icon: 'chart-column',     Page: StatsPage },
+  { id: 'settings',   label: 'Ajustes',      icon: 'settings',         Page: SettingsPage },
 ]
 
-function formatQueueTrait(queue) {
-  const parts = [queue.season, queue.year].filter(Boolean)
-  return parts.length ? parts.join(' • ') : null
-}
-
 export default function App() {
-  const [page, setPage] = useState('watch')
-  const [anime, setAnime] = useState([])
-  const [queues, setQueues] = useState([])
-  const [selectedQueue, setSelectedQueue] = useState('All')
-  const [activeStatus, setActiveStatus] = useState('WATCHING')
-  const [error, setError] = useState('')
-  const [ready, setReady] = useState(false)
+  const [session, setSession] = useState(undefined)   // undefined = still checking
 
-  const [session, setSession] = useState(null)
-  const [authChecked, setAuthChecked] = useState(false)
-
-  const [showSearch, setShowSearch] = useState(false)
-  const [showManualForm, setShowManualForm] = useState(false)
-  const [showQueueManager, setShowQueueManager] = useState(false)
-
-  // Track the auth session and react to sign-in / sign-out.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setAuthChecked(true)
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s)
-    })
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  async function load() {
-    setError('')
-    try {
-      const [animeData, queueData] = await Promise.all([api.getAnime(), api.getQueues()])
-      setAnime(animeData)
-      setQueues(queueData)
-    } catch (e) { setError(String(e.message || e)) }
-  }
-
-  // Load data only once we have a signed-in user.
-  useEffect(() => {
-    if (!session) { setReady(false); return }
-    load().finally(() => setReady(true))
-  }, [session])
-
-  async function handleSignOut() {
-    await api.signOut()
-    setAnime([]); setQueues([]); setReady(false)
-  }
-
-  const watchingByQueue = useMemo(() => {
-    const map = Object.fromEntries(queues.map(q => [q.name, []]))
-    for (const item of anime.filter(a => a.status === 'WATCHING')) {
-      const qName = map[item.queue] !== undefined ? item.queue : queues[0]?.name
-      if (qName) map[qName].push(item)
-    }
-    for (const q of Object.keys(map))
-      map[q].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0) || a.title.localeCompare(b.title))
-    return map
-  }, [anime, queues])
-
-  const statusItems = useMemo(() =>
-    anime
-      .filter(a => a.status === activeStatus)
-      .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0) || a.title.localeCompare(b.title))
-  , [anime, activeStatus])
-
-  async function createQueue(payload) { await api.createQueue(payload); await load() }
-  async function updateQueue(name, payload) {
-    await api.updateQueue(name, payload)
-    if (selectedQueue === name && payload.name !== name) setSelectedQueue(payload.name)
-    await load()
-  }
-  async function deleteQueue(name) {
-    await api.deleteQueue(name, 'Other')
-    if (selectedQueue === name) setSelectedQueue('All')
-    await load()
-  }
-  async function addFromAnilist(data) { await api.createAnime(data); await load() }
-  async function addManual(payload) { await api.createAnime(payload); setShowManualForm(false); await load() }
-
-  // Wait until we know whether the user is signed in.
-  if (!authChecked) return (
-    <div className="app-shell">
-      <main className="main-content"><p className="muted">Loading…</p></main>
-    </div>
-  )
-
-  // Not signed in → show the login screen.
+  if (session === undefined) return <p className="loading">Carregando…</p>
   if (!session) return <Login />
+  // Keyed by user: signing in as someone else starts from a clean store.
+  return <NinoProvider key={session.user.id}><Shell user={session.user} /></NinoProvider>
+}
 
-  if (!ready) return (
-    <div className="app-shell">
-      <aside className="sidebar"><div className="sidebar-logo">Nino</div></aside>
-      <main className="main-content"><p className="muted">Loading…</p></main>
-    </div>
+function Shell({ user }) {
+  const { anime, queues, smartQueues, settings, load, add } = useNino()
+  const [state, setState] = useState('loading')
+  const [error, setError] = useState('')
+  const [page, setPage] = useState('home')
+  const [view, setView] = useState({})        // which queue the library shows
+  const [dialog, setDialog] = useState(null)  // { name, ...props }
+  const [menu, setMenu] = useState(false)
+
+  const start = () => {
+    setState('loading')
+    load().then(() => setState('ok'), e => {
+      // Missing table or column: the site is newer than the database.
+      const old = /schema cache|does not exist|could not find/i.test(e.message)
+      setError(old ? `O banco está desatualizado. Rode os arquivos de supabase/migrations no Supabase. (${e.message})` : e.message)
+      setState('error')
+    })
+  }
+  useEffect(start, [load])
+  useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
+
+  const go = (id, v = {}) => { setPage(id); setView(v); setMenu(false); document.querySelector('.main-content')?.scrollTo(0, 0) }
+  const closeDialog = () => setDialog(null)
+
+  // Queues change the name stored in each anime, so reload both.
+  const queueAction = fn => async (...args) => { await fn(...args); await load() }
+
+  if (state === 'loading') return <p className="loading">Carregando…</p>
+  if (state === 'error') return (
+    <div className="loading"><p className="error">{error}</p><div className="row"><button className="button" onClick={start}>Tentar de novo</button><button className="button ghost" onClick={api.signOut}>Sair</button></div></div>
   )
 
-  const visibleQueues = queues.filter(q => selectedQueue === 'All' || selectedQueue === q.name)
+  const { Page } = NAV.find(n => n.id === page)
+  const item = (key, active, onClick, icon, label, count) => (
+    <button key={key} className={`sidebar-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onClick}>
+      <Icon name={icon} /><span>{label}</span>{count != null && <em>{count}</em>}
+    </button>
+  )
 
   return (
     <div className="app-shell">
-      {/* ── Sidebar ── */}
-      <aside className="sidebar">
-        <div className="sidebar-logo">
-          <img src="/icon.png" alt="Nino" className="sidebar-icon" />
-          <span>Nino</span>
-        </div>
-
-        <nav className="sidebar-nav">
-          {NAV.map(n => (
-            <button
-              key={n.id}
-              className={`sidebar-item ${page === n.id ? 'active' : ''}`}
-              onClick={() => setPage(n.id)}
-            >
-              <span className="sidebar-item-icon">{n.icon}</span>
-              <span>{n.label}</span>
-            </button>
-          ))}
+      <aside className={`sidebar ${menu ? 'open' : ''}`}>
+        <div className="sidebar-logo"><img src="/icon.png" alt="" className="sidebar-icon" /><span>Nino</span></div>
+        <nav className="sidebar-nav" aria-label="Principal">
+          {NAV.map(n => item(n.id, page === n.id && !view.queue && !view.smart, () => go(n.id), n.icon, n.label))}
+          <div className="sidebar-heading">Filas</div>
+          {queues.map(q => item(q.id, view.queue === q.name, () => go('library', { queue: q.name }), 'list', q.name, anime.filter(a => a.queue === q.name && isActive(a)).length))}
+          <div className="sidebar-heading">Filas inteligentes
+            <button className="icon-button" aria-label="Nova fila inteligente" onClick={() => setDialog({ name: 'smart' })}><Icon name="plus" /></button></div>
+          {smartQueues.map(q => item(q.id, view.smart === q.id, () => go('library', { smart: q.id }), 'filter', q.name, smartItems(q, anime).length))}
         </nav>
-
         <div className="sidebar-footer">
-          <span className="sidebar-user">
-            {session.user.user_metadata?.name || session.user.email}
-          </span>
-          <button className="button ghost small-button" onClick={handleSignOut}>Sign out</button>
+          <span className="sidebar-user">{user.user_metadata?.name || user.email}</span>
+          <button className="button small-button" onClick={api.signOut}>Sair</button>
         </div>
       </aside>
+      {menu && <button className="sidebar-veil" aria-label="Fechar menu" onClick={() => setMenu(false)} />}
 
-      {/* ── Main ── */}
       <main className="main-content">
-        {/* Banner only on Animes page */}
-        {page === 'watch' && (
-          <img className="app-banner" src="/banner.png" alt="Banner" />
-        )}
-
-        {/* Page header */}
-        <header className="topbar">
-          <div>
-            <h1>{NAV.find(n => n.id === page)?.label}</h1>
-            {page === 'watch' && <p>Your main companion for keeping up with anime~</p>}
-          </div>
-          {page === 'watch' && (
-            <div className="topbar-actions">
-              <button className="button secondary" onClick={() => setShowQueueManager(true)}>Manage queues</button>
-              <button className="button secondary" onClick={() => setShowManualForm(true)}>Add manually</button>
-              <button className="button" onClick={() => setShowSearch(true)}>🔍 Search AniList</button>
-            </div>
-          )}
-        </header>
-
-        {error && <pre className="error">{error}</pre>}
-
-        {/* ── Tier & Stats ── */}
-        {page === 'tier'  && <TierlistPage />}
-        {page === 'stats' && <StatsPage />}
-
-        {/* ── Animes ── */}
-        {page === 'watch' && (
-          <>
-            {/* Status tabs */}
-            <nav className="status-nav">
-              {STATUS_TABS.map(tab => (
-                <button
-                  key={tab.value}
-                  className={activeStatus === tab.value ? 'chip active' : 'chip'}
-                  onClick={() => setActiveStatus(tab.value)}
-                >{tab.label}</button>
-              ))}
-            </nav>
-
-            {activeStatus === 'WATCHING' ? (
-              <>
-                {/* Queue filters */}
-                <div className="filters">
-                  <button
-                    className={selectedQueue === 'All' ? 'chip active' : 'chip'}
-                    onClick={() => setSelectedQueue('All')}
-                  >All</button>
-                  {queues.map(q => (
-                    <button
-                      key={q.name}
-                      className={selectedQueue === q.name ? 'chip active' : 'chip'}
-                      onClick={() => setSelectedQueue(q.name)}
-                      title={formatQueueTrait(q) || q.name}
-                    >{q.name}</button>
-                  ))}
-                </div>
-
-                {/* Queue panels */}
-                <div className="queue-grid">
-                  {visibleQueues.map(queue => (
-                    <section className="panel queue-panel" key={queue.name}>
-                      <div className="queue-title-row">
-                        <div>
-                          <h2>{queue.name}</h2>
-                          {formatQueueTrait(queue) && <p className="queue-trait">{formatQueueTrait(queue)}</p>}
-                        </div>
-                        <span className="muted">{watchingByQueue[queue.name]?.length || 0} anime(s)</span>
-                      </div>
-                      {!watchingByQueue[queue.name]?.length && (
-                        <p className="muted" style={{ fontSize: '0.85rem' }}>Nothing here.</p>
-                      )}
-                      <div className="queue-list">
-                        {(watchingByQueue[queue.name] || []).map(item => (
-                          <AnimeCard key={item.id} item={item} compact queues={queues} onRefresh={load} />
-                        ))}
-                      </div>
-                    </section>
-                  ))}
-                  {visibleQueues.length === 0 && (
-                    <div style={{ textAlign: 'center', color: 'var(--muted)', padding: '60px 0' }}>
-                      <div style={{ fontSize: 40, marginBottom: 12 }}>🎌</div>
-                      <p>No queues to show.</p>
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <section className="panel library-panel">
-                <div className="queue-title-row">
-                  <h2>{STATUS_LABELS[activeStatus]}</h2>
-                  <span className="muted">{statusItems.length} anime(s)</span>
-                </div>
-                {!statusItems.length && <p className="muted" style={{ fontSize: '0.85rem' }}>Nothing here.</p>}
-                <div className="library-grid">
-                  {statusItems.map(item => (
-                    <AnimeCard key={item.id} item={item} queues={queues} onRefresh={load} />
-                  ))}
-                </div>
-              </section>
-            )}
-          </>
-        )}
+        <div className="app-bar">
+          <button className="icon-button menu-button" aria-label="Abrir menu" onClick={() => setMenu(true)}><Icon name="menu" /></button>
+          <button className="button push-right" onClick={() => setDialog({ name: 'search' })}><Icon name="search" />Buscar no AniList</button>
+        </div>
+        <Page
+          key={`${page}-${view.queue || ''}-${view.smart || ''}`}
+          view={view}
+          onEditSmart={queue => setDialog({ name: 'smart', queue })}
+          onManageQueues={() => setDialog({ name: 'queues' })}
+          onAddManual={() => setDialog({ name: 'manual' })}
+        />
       </main>
 
-      {/* ── Modals ── */}
-      {showSearch     && <AnilistSearchModal queues={queues} onAdd={addFromAnilist} onClose={() => setShowSearch(false)} />}
-      {showManualForm && <AnimeFormModal initialAnime={null} queues={queues} onClose={() => setShowManualForm(false)} onSave={addManual} />}
-      {showQueueManager && <QueueManagerModal queues={queues} onClose={() => setShowQueueManager(false)} onCreate={createQueue} onUpdate={updateQueue} onDelete={deleteQueue} />}
+      <ItemModal />
+      {dialog?.name === 'search' && <AnilistSearchModal queues={queues} onAdd={add} onClose={closeDialog} />}
+      {dialog?.name === 'manual' && <AnimeFormModal initialAnime={null} queues={queues} onClose={closeDialog} onSave={async d => { await add(d); closeDialog() }} />}
+      {dialog?.name === 'queues' && <QueueManagerModal key={queues.map(q => q.id + q.name).join()} queues={queues} onClose={closeDialog}
+        onCreate={queueAction(api.createQueue)} onUpdate={queueAction(api.updateQueue)}
+        onDelete={queueAction(name => api.deleteQueue(name, queues.find(q => q.name !== name).name))} />}
+      {dialog?.name === 'smart' && <SmartQueueModal queue={dialog.queue} onClose={closeDialog}
+        onSaved={q => { closeDialog(); go('library', { smart: q.id }) }} onDeleted={() => { closeDialog(); go('library') }} />}
+      <Toast />
     </div>
   )
 }

@@ -24,18 +24,14 @@ export function Login() {
       <div className="login-card">
         <img src="/icon.png" alt="Nino" className="login-icon" />
         <h1>Nino</h1>
-        <p className="login-sub">Your personal anime feed tracker.</p>
+        <p className="login-sub">Seu acompanhamento de animes.</p>
 
         <div className="login-buttons">
           <button className="button login-btn" onClick={() => handle('google')} disabled={!!busy}>
-            {busy === 'google' ? 'Redirecting…' : 'Continue with Google'}
+            {busy === 'google' ? 'Abrindo…' : 'Entrar com Google'}
           </button>
         </div>
 
-        <p className="login-fineprint">
-          We only store your anime list. Sign in is handled by your provider —
-          we never see your password.
-        </p>
       </div>
     </div>
   )

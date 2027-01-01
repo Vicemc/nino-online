@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react'
 import { api } from '../api.js'
 
 const DEFAULT_TIERS = [
-  { id: 'S', color: '#ff6b9d', bg: 'rgba(255,107,157,0.12)' },
-  { id: 'A', color: '#ff9f43', bg: 'rgba(255,159,67,0.12)' },
-  { id: 'B', color: '#ffd93d', bg: 'rgba(255,217,61,0.10)' },
-  { id: 'C', color: '#6bcb77', bg: 'rgba(107,203,119,0.10)' },
-  { id: 'D', color: '#4d96ff', bg: 'rgba(77,150,255,0.10)' },
-  { id: 'F', color: '#8b8fa8', bg: 'rgba(139,143,168,0.07)' },
+  { id: 'S', color: '#ef6168' },
+  { id: 'A', color: '#f3b2a3' },
+  { id: 'B', color: '#f5e3d6' },
+  { id: 'C', color: '#74cdd6' },
+  { id: 'D', color: '#9d9bbb' },
+  { id: 'F', color: '#7d8a8b' },
 ]
 
 export function TierlistPage() {
@@ -61,7 +61,7 @@ export function TierlistPage() {
   }
 
   async function deleteTierlist(id) {
-    if (!confirm('Delete this tier list?')) return
+    if (!confirm('Excluir esta tier list?')) return
     await api.deleteTierlist(id)
     const remaining = tierlists.filter(t => t.id !== id)
     setTierlists(remaining)
@@ -115,7 +115,7 @@ export function TierlistPage() {
     >
       {anime.cover_image
         ? <img src={anime.cover_image} alt="" />
-        : <div className="tier-chip-placeholder">🎌</div>
+        : <div className="tier-chip-placeholder"/>
       }
       <span className="tier-chip-title">{anime.title}</span>
       {inTier && (
@@ -133,7 +133,7 @@ export function TierlistPage() {
     <div>
       {/* Selector */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700, marginRight: 4 }}>Tier Lists</h2>
+        <h1 style={{ marginRight: 4 }}>Tier list</h1>
         <div className="tierlist-selector">
           {tierlists.map(t => (
             <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -151,13 +151,13 @@ export function TierlistPage() {
                   className={`chip ${activeTierlistId === t.id ? 'active' : ''}`}
                   onClick={() => setActiveTierlistId(t.id)}
                   onDoubleClick={() => { setRenaming(t.id); setRenameVal(t.name) }}
-                  title="Double-click to rename"
+                  title="Clique duplo para renomear"
                 >{t.name}</button>
               )}
               <button
                 onClick={() => deleteTierlist(t.id)}
                 style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: 12, padding: '0 2px', cursor: 'pointer' }}
-                title="Delete"
+                title="Excluir" aria-label="Excluir"
               >✕</button>
             </div>
           ))}
@@ -169,15 +169,15 @@ export function TierlistPage() {
               value={newName}
               onChange={e => setNewName(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && createTierlist()}
-              placeholder="List name..."
+              placeholder="Nome da lista"
               autoFocus
               style={{ width: 150, padding: '7px 10px', fontSize: 13 }}
             />
-            <button className="button small-button" onClick={createTierlist}>Create</button>
+            <button className="button small-button" onClick={createTierlist}>Criar</button>
             <button className="button ghost small-button" onClick={() => setShowNewForm(false)}>✕</button>
           </div>
         ) : (
-          <button className="button ghost small-button" onClick={() => setShowNewForm(true)}>+ New list</button>
+          <button className="button ghost small-button" onClick={() => setShowNewForm(true)}>Nova lista</button>
         )}
 
         {activeTierlist && (
@@ -187,24 +187,19 @@ export function TierlistPage() {
             disabled={saving}
             style={{ marginLeft: 'auto' }}
           >
-            {saving ? 'Saving...' : saved ? '✓ Saved!' : 'Save'}
+            {saving ? 'Salvando…' : saved ? 'Salvo' : 'Salvar'}
           </button>
         )}
       </div>
 
       {!activeTierlist && (
         <div style={{ textAlign: 'center', padding: 60, color: 'var(--muted)' }}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>★</div>
-          <p>Create a tier list to get started</p>
+          <p>Nenhuma tier list ainda</p>
         </div>
       )}
 
       {activeTierlist && (
         <>
-          <p style={{ fontSize: '0.78rem', color: 'var(--muted)', marginBottom: 16 }}>
-            Drag anime to rank them • Double-click a list name to rename it
-          </p>
-
           {DEFAULT_TIERS.map(tier => {
             const tierAnimes = getAnimesInTier(tier.id)
             const isOver = dragOver === tier.id
@@ -216,13 +211,13 @@ export function TierlistPage() {
                 onDrop={e => handleDrop(e, tier.id)}
                 onDragLeave={handleDragLeave}
               >
-                <div className="tier-label" style={{ background: tier.bg, color: tier.color }}>
+                <div className="tier-label" style={{ background: tier.color }}>
                   {tier.id}
                 </div>
                 <div className="tier-content">
                   {tierAnimes.map(a => <Chip key={a.id} anime={a} inTier />)}
                   {tierAnimes.length === 0 && (
-                    <span className="tier-placeholder">{isOver ? 'Drop here' : 'Drag here'}</span>
+                    <span className="tier-placeholder">{isOver ? 'Solte aqui' : ''}</span>
                   )}
                 </div>
               </div>
@@ -237,8 +232,8 @@ export function TierlistPage() {
             onDragLeave={handleDragLeave}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Unranked
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--muted)', }}>
+                Sem posição
               </span>
               <span style={{ background: 'var(--surface-3)', borderRadius: 99, padding: '1px 8px', fontSize: 11, color: 'var(--muted)' }}>
                 {getUnranked().length}
@@ -249,8 +244,8 @@ export function TierlistPage() {
               {getUnranked().length === 0 && (
                 <span style={{ color: 'var(--muted)', fontSize: 13 }}>
                   {allAnimes.length === 0
-                    ? 'Add anime to your queues first'
-                    : 'All ranked! ✓'}
+                    ? 'Nenhum anime ainda'
+                    : 'Tudo classificado'}
                 </span>
               )}
             </div>

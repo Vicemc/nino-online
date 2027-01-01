@@ -3,13 +3,24 @@
 
 const ANILIST_URL = 'https://graphql.anilist.co'
 
-async function anilistQuery(query, variables = {}) {
+export async function anilistQuery(query, variables = {}, token) {
   const res = await fetch(ANILIST_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
     body: JSON.stringify({ query, variables }),
   })
-  return res.json()
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok || json.errors?.length) {
+    const message = res.status === 429
+      ? 'O AniList pediu para esperar um minuto antes de tentar de novo.'
+      : json.errors?.[0]?.message || `O AniList respondeu com erro ${res.status}`
+    throw Object.assign(new Error(message), { status: res.status })
+  }
+  return json.data
 }
 
 export async function searchAnime(search) {
@@ -33,8 +44,8 @@ export async function searchAnime(search) {
       }
     }
   `
-  const json = await anilistQuery(query, { search })
-  return (json.data?.Page?.media || []).map(mapMedia)
+  const data = await anilistQuery(query, { search })
+  return (data?.Page?.media || []).map(mapMedia)
 }
 
 export async function getAnimeById(id) {
@@ -58,11 +69,12 @@ export async function getAnimeById(id) {
         trailer { id site }
         duration
         popularity favourites
+        ${RELATIONS}
       }
     }
   `
-  const json = await anilistQuery(query, { id: Number(id) })
-  const m = json.data?.Media
+  const data = await anilistQuery(query, { id: Number(id) })
+  const m = data?.Media
   if (!m) return null
   return {
     ...mapMedia(m),
@@ -77,10 +89,41 @@ export async function getAnimeById(id) {
     start_date: m.startDate,
     staff: (m.staff?.edges || []).slice(0, 6).map(e => ({ role: e.role, name: e.node?.name?.full })),
     trailer: m.trailer,
+    studio: mapStudio(m),
+    relations: mapRelations(m),
   }
 }
 
-function mapMedia(m) {
+const RELATIONS = `relations { edges {
+  relationType(version: 2)
+  node { id type format episodes seasonYear title { romaji } coverImage { large } }
+} }`
+
+const mapStudio = m => (m.studios?.nodes || []).filter(s => s.isAnimationStudio).map(s => s.name).join(', ') || null
+
+// Only what ties seasons of the same story together.
+const SAME_STORY = ['PREQUEL', 'SEQUEL', 'PARENT', 'SIDE_STORY']
+const mapRelations = m => (m.relations?.edges || [])
+  .filter(e => e.node?.type === 'ANIME' && SAME_STORY.includes(e.relationType))
+  .map(({ relationType, node: n }) => ({
+    id: n.id, type: relationType, title: n.title?.romaji, format: n.format,
+    total_episodes: n.episodes, season_year: n.seasonYear, cover_image: n.coverImage?.large,
+  }))
+
+// Studio and relations for titles added before Nino stored them. 50 per request.
+export async function getDetails(ids) {
+  const out = {}
+  for (let i = 0; i < ids.length; i += 50) {
+    const data = await anilistQuery(`
+      query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
+        id studios { nodes { name isAnimationStudio } } ${RELATIONS}
+      } } }`, { ids: ids.slice(i, i + 50) })
+    for (const m of data?.Page?.media || []) out[m.id] = { studio: mapStudio(m), relations: mapRelations(m) }
+  }
+  return out
+}
+
+export function mapMedia(m) {
   return {
     anilist_id: m.id,
     title: m.title?.romaji || '',

@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api.js'
+import { num, seasonLabel } from '../lib.js'
+import { CloseButton, useEscape } from './ui.jsx'
+
+const AIRING = { FINISHED: 'Encerrado', RELEASING: 'Em exibição', NOT_YET_RELEASED: 'Ainda não lançado', CANCELLED: 'Cancelado', HIATUS: 'Em hiato' }
 
 export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdded }) {
   const [info, setInfo] = useState(null)
@@ -7,9 +11,11 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
   const [adding, setAdding] = useState(false)
   const [selectedQueue, setSelectedQueue] = useState(queues[0]?.name || '')
 
+  useEscape(onClose)
+
   useEffect(() => {
     api.getAnilistInfo(initial.anilist_id)
-      .then(setInfo)
+      .then(i => setInfo(i || initial))
       .catch(() => setInfo(initial))
       .finally(() => setLoading(false))
   }, [initial.anilist_id])
@@ -23,9 +29,8 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
 
   async function handleAdd() {
     setAdding(true)
-    try { await onAdd({ ...data, queue: selectedQueue }) }
-    catch (e) { alert(e.message) }
-    finally { setAdding(false) }
+    await onAdd({ ...data, queue: selectedQueue })
+    setAdding(false)
   }
 
   const genres = parseGenres(data.genres)
@@ -55,38 +60,38 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
                 )}
                 <div className="info-tags">
                   {data.format && <span className="info-tag">{data.format}</span>}
-                  {data.season && data.season_year && <span className="info-tag">{data.season} {data.season_year}</span>}
-                  {data.status && <span className="info-tag">{data.status}</span>}
-                  {data.total_episodes > 0 && <span className="info-tag">{data.total_episodes} eps</span>}
-                  {info?.duration && <span className="info-tag">{info.duration} min/ep</span>}
+                  {data.season && data.season_year && <span className="info-tag">{seasonLabel(data.season)} {data.season_year}</span>}
+                  {AIRING[info?.status] && <span className="info-tag">{AIRING[info.status]}</span>}
+                  {data.total_episodes > 0 && <span className="info-tag">{data.total_episodes} ep.</span>}
+                  {info?.duration && <span className="info-tag">{info.duration} min por ep.</span>}
                 </div>
               </div>
             </div>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: 20, flexShrink: 0 }}>✕</button>
+            <CloseButton onClick={onClose} />
           </div>
 
           {/* Stats */}
           <div className="info-stats">
             <div className="info-stat">
-              <div className="info-stat-val" style={{ color: 'var(--warn)' }}>
-                {data.anilist_score ? Number(data.anilist_score).toFixed(1) : '—'}
+              <div className="info-stat-val" style={{ color: 'var(--hair)' }}>
+                {data.anilist_score ? num(data.anilist_score) : '–'}
               </div>
-              <div className="info-stat-label">AniList score</div>
+              <div className="info-stat-label">Nota AniList</div>
             </div>
             <div className="info-stat">
-              <div className="info-stat-val">{info?.popularity?.toLocaleString() || '—'}</div>
-              <div className="info-stat-label">Popularity</div>
+              <div className="info-stat-val">{info?.popularity?.toLocaleString('pt-BR') || '–'}</div>
+              <div className="info-stat-label">Popularidade</div>
             </div>
             <div className="info-stat">
-              <div className="info-stat-val">{info?.favourites?.toLocaleString() || '—'}</div>
-              <div className="info-stat-label">Favorites</div>
+              <div className="info-stat-val">{info?.favourites?.toLocaleString('pt-BR') || '–'}</div>
+              <div className="info-stat-label">Favoritos</div>
             </div>
           </div>
 
           {/* Studios */}
           {studios.length > 0 && (
             <div>
-              <div className="section-title">Studio</div>
+              <div className="section-title">Estúdio</div>
               <p style={{ fontSize: '0.85rem' }}>{studios.join(', ')}</p>
             </div>
           )}
@@ -94,7 +99,7 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
           {/* Description */}
           {data.description && (
             <div>
-              <div className="section-title">Synopsis</div>
+              <div className="section-title">Sinopse</div>
               <p className="info-description">{data.description}</p>
             </div>
           )}
@@ -102,7 +107,7 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
           {/* Genres */}
           {genres.length > 0 && (
             <div>
-              <div className="section-title">Genres</div>
+              <div className="section-title">Gêneros</div>
               <div className="info-tags">
                 {genres.map(g => <span key={g} className="info-tag">{g}</span>)}
               </div>
@@ -124,34 +129,36 @@ export function AnilistInfoModal({ anime: initial, queues, onAdd, onClose, isAdd
           {/* Staff */}
           {info?.staff?.length > 0 && (
             <div>
-              <div className="section-title">Staff</div>
+              <div className="section-title">Equipe</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px' }}>
                 {info.staff.map((s, i) => (
                   <span key={i} style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                    <span style={{ color: 'var(--text)' }}>{s.name}</span> — {s.role}
+                    <span style={{ color: 'var(--text)' }}>{s.name}</span>, {s.role}
                   </span>
                 ))}
               </div>
             </div>
           )}
 
-          {loading && <p style={{ color: 'var(--muted)', fontSize: '0.83rem' }}>Loading details...</p>}
+          {loading && <p style={{ color: 'var(--muted)', fontSize: '0.83rem' }}>Carregando…</p>}
 
           {/* Actions */}
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', paddingTop: 4, borderTop: '1px solid var(--border)', flexWrap: 'wrap' }}>
-            <select value={selectedQueue} onChange={e => setSelectedQueue(e.target.value)} style={{ minWidth: 140 }}>
-              {queues.map(qu => <option key={qu.name} value={qu.name}>{qu.name}</option>)}
-            </select>
-            <button
-              className={`button ${isAdded ? 'success' : ''}`}
-              onClick={handleAdd}
-              disabled={adding || isAdded}
-            >
-              {adding ? 'Adding...' : isAdded ? '✓ Already added' : '+ Add to queue'}
-            </button>
+            {!isAdded && <>
+              <select aria-label="Fila" value={selectedQueue} onChange={e => setSelectedQueue(e.target.value)} style={{ minWidth: 140 }}>
+                {queues.map(qu => <option key={qu.name} value={qu.name}>{qu.name}</option>)}
+              </select>
+              <button
+                className="button"
+                onClick={handleAdd}
+                disabled={adding}
+              >
+                {adding ? 'Adicionando…' : 'Adicionar'}
+              </button>
+            </>}
             {data.info_url && (
               <a href={data.info_url} target="_blank" rel="noreferrer" className="button ghost small-button">
-                View on AniList ↗
+                Ver no AniList
               </a>
             )}
           </div>

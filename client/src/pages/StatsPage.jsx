@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api.js'
+import { seasonLabel } from '../lib.js'
 
 function StatCard({ label, value, sub, color }) {
   return (
@@ -43,6 +44,8 @@ export function StatsPage() {
       const a = document.createElement('a')
       a.href = url; a.download = `nino-backup-${new Date().toISOString().slice(0,10)}.json`; a.click()
       URL.revokeObjectURL(url)
+    } catch (err) {
+      alert('Não foi possível exportar: ' + err.message)
     } finally { setExporting(false) }
   }
 
@@ -53,12 +56,12 @@ export function StatsPage() {
     try {
       const text = await file.text()
       const data = JSON.parse(text)
-      if (!data.version || !data.anime) { alert('Invalid backup file'); return }
-      if (!confirm(`Import ${data.anime.length} anime? This will replace all your current data.`)) return
+      if (!data.version || !Array.isArray(data.anime)) { alert('Esse arquivo não é um backup da Nino'); return }
+      if (!confirm(`Importar ${data.anime.length} animes? Isso substitui todos os seus dados atuais.`)) return
       await api.importBackup(data)
       window.location.reload()
     } catch (err) {
-      alert('Import failed: ' + err.message)
+      alert('Não foi possível importar: ' + err.message)
     } finally {
       setImporting(false)
       e.target.value = ''
@@ -66,23 +69,21 @@ export function StatsPage() {
   }
 
   if (error) return <div className="error">{error}</div>
-  if (!stats) return <div style={{ color: 'var(--muted)', padding: 40, textAlign: 'center' }}>Loading stats...</div>
+  if (!stats) return <div style={{ color: 'var(--muted)', padding: 40, textAlign: 'center' }}>Carregando…</div>
 
   const maxGenre = stats.topGenres[0]?.count || 1
   const totalAnimes = stats.totalAnimes || 1
 
-  const QUEUE_COLORS = ['#6c7cff','#ff6b9d','#ff9f43','#4ecca3','#4d96ff','#8b5cf6']
-
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 700 }}>Statistics</h2>
+        <h1>Estatísticas</h1>
         <div style={{ display: 'flex', gap: 8 }}>
           <button onClick={doExport} disabled={exporting} className="button ghost small-button">
-            {exporting ? '...' : '⬇ Export backup'}
+            {exporting ? '...' : 'Exportar backup'}
           </button>
           <label className="button ghost small-button" style={{ cursor: 'pointer' }}>
-            {importing ? '...' : '⬆ Import backup'}
+            {importing ? '...' : 'Importar backup'}
             <input type="file" accept=".json" onChange={doImport} style={{ display: 'none' }} disabled={importing} />
           </label>
         </div>
@@ -90,23 +91,23 @@ export function StatsPage() {
 
       {/* Stat cards */}
       <div className="stats-grid">
-        <StatCard label="Total anime" value={stats.totalAnimes} color="var(--primary)" />
-        <StatCard label="Episodes watched" value={stats.totalEps} sub="episodes" color="var(--accent2)" />
-        <StatCard label="Hours watched" value={stats.horasAssistidas} sub="~24 min per ep" color="#ff9f43" />
-        <StatCard label="Completed" value={stats.concluidos} color="var(--success)" />
+        <StatCard label="Animes" value={stats.totalAnimes} />
+        <StatCard label="Episódios vistos" value={stats.totalEps} />
+        <StatCard label="Horas assistidas" value={stats.horasAssistidas} sub="cerca de 24 min por ep." />
+        <StatCard label="Completos" value={stats.concluidos} />
       </div>
 
-      {/* By queue */}
+      {/* Por fila */}
       {stats.porFila.length > 0 && (
         <div style={{ marginBottom: 28 }}>
-          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 14 }}>By queue</h3>
-          {stats.porFila.map((row, i) => (
+          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 14 }}>Por fila</h3>
+          {stats.porFila.map(row => (
             <BarRow
               key={row.name}
-              label={`${row.name}${row.season ? ` · ${row.season}` : ''}${row.year ? ` ${row.year}` : ''}`}
+              label={`${row.name}${row.season ? `, ${seasonLabel(row.season)}` : ''}${row.year ? ` ${row.year}` : ''}`}
               value={row.total}
               max={totalAnimes}
-              color={QUEUE_COLORS[i % QUEUE_COLORS.length]}
+              color={'var(--hair)'}
               count={row.total}
             />
           ))}
@@ -116,9 +117,9 @@ export function StatsPage() {
       {/* Genres */}
       {stats.topGenres.length > 0 && (
         <div style={{ marginBottom: 28 }}>
-          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 14 }}>Top genres</h3>
+          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 14 }}>Gêneros</h3>
           {stats.topGenres.map(({ genre, count }) => (
-            <BarRow key={genre} label={genre} value={count} max={maxGenre} color="var(--primary)" />
+            <BarRow key={genre} label={genre} value={count} max={maxGenre} color="var(--hair)" />
           ))}
         </div>
       )}
@@ -126,7 +127,7 @@ export function StatsPage() {
       {/* Adicionados recentemente */}
       {stats.recentlyAdded.length > 0 && (
         <div>
-          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 12 }}>Recently added</h3>
+          <h3 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--muted)', marginBottom: 12 }}>Atividade recente</h3>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {stats.recentlyAdded.map(a => (
               <div key={a.id} style={{
@@ -138,7 +139,7 @@ export function StatsPage() {
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 500 }}>{a.title}</div>
                   <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    {new Date(a.updated_at).toLocaleDateString('en-US')}
+                    {new Date(a.updated_at).toLocaleDateString('pt-BR')}
                   </div>
                 </div>
               </div>
@@ -149,7 +150,7 @@ export function StatsPage() {
 
       {stats.totalAnimes === 0 && (
         <p style={{ color: 'var(--muted)', textAlign: 'center', padding: 40 }}>
-          No anime tracked yet. Add some!
+          Nenhum anime ainda
         </p>
       )}
     </div>

@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { CloseButton, useEscape } from './ui.jsx'
+import { seasonLabel } from '../lib.js'
 
 const SEASONS = ['Winter', 'Spring', 'Summer', 'Fall']
 const YEARS = Array.from({ length: 15 }, (_, i) => String(2025 + i))
@@ -18,6 +20,8 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
     Object.fromEntries(queues.map(q => [q.name, { ...q }]))
   )
   const [saving, setSaving] = useState(null)
+  const [error, setError] = useState('')
+  useEscape(onClose)
 
   function updateDraft(originalName, field, value) {
     setDrafts(cur => ({ ...cur, [originalName]: { ...cur[originalName], [field]: value } }))
@@ -27,7 +31,7 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
     e.preventDefault()
     setSaving(originalName)
     try { await onUpdate(originalName, normalizeQueuePayload(drafts[originalName])) }
-    catch (err) { alert(err.message || 'Failed to save') }
+    catch (err) { setError(err.message) }
     finally { setSaving(null) }
   }
 
@@ -37,7 +41,7 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
     try {
       await onCreate(normalizeQueuePayload(newQueue))
       setNewQueue({ name: '', season: '', year: '', order_index: queues.length + 1 })
-    } catch (err) { alert(err.message || 'Failed to create') }
+    } catch (err) { setError(err.message) }
     finally { setSaving(null) }
   }
 
@@ -45,10 +49,8 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
     <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
       <section className="modal wide">
         <div>
-          <h2>Manage queues</h2>
-          <p className="muted" style={{ fontSize: '0.83rem', marginTop: 4 }}>
-            Renaming a queue also moves its anime to the new name.
-          </p>
+          <div className="row between"><h2>Gerenciar filas</h2><CloseButton onClick={onClose} /></div>
+          {error && <p className="error">{error}</p>}
         </div>
 
         <div className="queue-editor-list">
@@ -60,40 +62,41 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
                 className="queue-editor-row"
                 onSubmit={e => submitUpdate(e, queue.name)}
               >
-                <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-                  Name
+                <label>
+                  Nome
                   <input value={draft.name || ''} onChange={e => updateDraft(queue.name, 'name', e.target.value)} required />
                 </label>
-                <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-                  Season
+                <label>
+                  Temporada
                   <select value={draft.season || ''} onChange={e => updateDraft(queue.name, 'season', e.target.value)}>
-                    <option value="">No season</option>
-                    {SEASONS.map(s => <option key={s} value={s}>{s}</option>)}
+                    <option value="">Nenhuma</option>
+                    {SEASONS.map(s => <option key={s} value={s}>{seasonLabel(s)}</option>)}
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-                  Year
+                <label>
+                  Ano
                   <select value={draft.year || ''} onChange={e => updateDraft(queue.name, 'year', e.target.value)}>
-                    <option value="">No year</option>
+                    <option value="">Nenhum</option>
                     {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </label>
-                <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-                  Order
+                <label>
+                  Ordem
                   <input type="number" value={draft.order_index ?? 0} onChange={e => updateDraft(queue.name, 'order_index', e.target.value)} />
                 </label>
                 <div className="queue-editor-actions">
                   <button className="button small-button" type="submit" disabled={saving === queue.name}>
-                    {saving === queue.name ? '...' : 'Save'}
+                    {saving === queue.name ? '…' : 'Salvar'}
                   </button>
                   <button
                     className="button danger small-button"
                     type="button"
+                    disabled={queues.length < 2}
                     onClick={() => {
-                      if (!confirm(`Delete the "${queue.name}" queue? Its anime will be moved to another queue.`)) return
-                      onDelete(queue.name)
+                      if (!confirm(`Excluir a fila "${queue.name}"? Os animes dela vão para outra fila.`)) return
+                      onDelete(queue.name).catch(err => setError(err.message))
                     }}
-                  >Delete</button>
+                  >Excluir</button>
                 </div>
               </form>
             )
@@ -101,35 +104,35 @@ export function QueueManagerModal({ queues, onClose, onCreate, onUpdate, onDelet
         </div>
 
         <form className="new-queue-form" onSubmit={submitNew}>
-          <h3 style={{ fontSize: '1rem' }}>Add queue</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 0.7fr', gap: 12 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-              Name *
-              <input value={newQueue.name} onChange={e => setNewQueue(c => ({ ...c, name: e.target.value }))} required placeholder="e.g. Saturday" />
+          <h3 style={{ fontSize: '1rem' }}>Nova fila</h3>
+          <div className="queue-editor-row new">
+            <label>
+              Nome
+              <input value={newQueue.name} onChange={e => setNewQueue(c => ({ ...c, name: e.target.value }))} required />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-              Season
+            <label>
+              Temporada
               <select value={newQueue.season} onChange={e => setNewQueue(c => ({ ...c, season: e.target.value }))}>
-                <option value="">No season</option>
-                {SEASONS.map(s => <option key={s} value={s}>{s}</option>)}
+                <option value="">Nenhuma</option>
+                {SEASONS.map(s => <option key={s} value={s}>{seasonLabel(s)}</option>)}
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-              Year
+            <label>
+              Ano
               <select value={newQueue.year} onChange={e => setNewQueue(c => ({ ...c, year: e.target.value }))}>
-                <option value="">No year</option>
+                <option value="">Nenhum</option>
                 {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: '0.82rem', color: '#c6d0e6' }}>
-              Order
+            <label>
+              Ordem
               <input type="number" value={newQueue.order_index} onChange={e => setNewQueue(c => ({ ...c, order_index: e.target.value }))} />
             </label>
           </div>
           <div className="modal-actions">
-            <button type="button" onClick={onClose}>Close</button>
+            <button type="button" onClick={onClose}>Fechar</button>
             <button className="button" type="submit" disabled={saving === 'new'}>
-              {saving === 'new' ? '...' : 'Add queue'}
+              {saving === 'new' ? '…' : 'Criar fila'}
             </button>
           </div>
         </form>
